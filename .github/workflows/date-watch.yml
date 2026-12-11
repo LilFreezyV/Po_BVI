@@ -34,9 +34,20 @@ jobs:
           if [ "$(TZ=Europe/Moscow date +%u)" = "1" ] || [ "${{ inputs.weekly }}" = "true" ]; then
             WEEKLY=true
           fi
-          curl -sf --max-time 120 -X POST -H "X-Watch-Token: $TOKEN" \
+          curl_rc=0
+          metrics=$(curl -sf --max-time 120 -X POST -H "X-Watch-Token: $TOKEN" \
             "$SITE/api/internal/date-watch?weekly=$WEEKLY" -o result.json \
-            || (echo "Сервер не ответил на проверку дат (или неверный DATE_WATCH_TOKEN)" && exit 1)
+            -w 'HTTP %{http_code}, %{time_total} с') || curl_rc=$?
+          echo "$metrics"
+          if [ "$curl_rc" -ne 0 ]; then
+            case "$curl_rc" in
+              28) reason="Истекло время ожидания" ;;
+              22) reason="Ошибка HTTP" ;;
+              *)  reason="Ошибка запроса" ;;
+            esac
+            echo "$reason (curl $curl_rc)" >&2
+            exit "$curl_rc"
+          fi
           jq '{checked, changed, failing, messages: (.messages | length)}' result.json
 
       - name: Send to Telegram
